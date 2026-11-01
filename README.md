@@ -144,3 +144,36 @@ Otras recomendaciones:
 - Haga copias de la base de Neon de vez en cuando: `pg_dump "SU_CADENA_DE_NEON" > respaldo.sql`.
 - El `hardware_id` cambia si el cliente cambia tarjeta de red o reinstala sistema; use el botón **Equipos**
   para liberar el cupo.
+
+---
+
+## Control de sesiones simultáneas
+
+Además del límite de **equipos**, cada cliente tiene un límite de **sesiones simultáneas**
+(usuarios conectados a la vez al almacén). Solo el dueño del software lo ve y lo cambia, desde
+el panel (`/admin`): campo «Sesiones simultáneas» del cliente, botón **Sesiones** de cada fila
+(lista, cierre de una o de todas). El límite viaja **firmado** en `limite_sesiones`.
+
+### Endpoint `POST /api/sesion`
+
+Cuerpo común: `{ token_licencia, hardware_id, nombre_equipo?, nonce?, accion, ... }`
+
+| `accion` | Datos extra | Cuándo lo llama el almacén |
+|---|---|---|
+| `abrir` | `sesion: { sesion_id, usuario?, rol?, origen?, iniciada? }` | En cada login |
+| `latido` | `activas: [ {sesion_id, usuario?, rol?, origen?, iniciada?}, … ]` (máx. 200) | Cada ~1 min, con **todas** las sesiones activas de ese servidor |
+| `cerrar` | `sesion_id` | En cada logout |
+
+Respuestas:
+
+- `200` firmada (`payload` + `firma`, igual que `/api/verificar`). Incluye `limite_sesiones`; en `latido`, además `cerrar_sesiones: [ids]` con las sesiones que el dueño (o el exceso de cupo) cerró y que el almacén debe expulsar.
+- `403` licencia no válida (`SUSPENDIDA`, `VENCIDA`, `LIMITE_EQUIPOS`, `TOKEN_INVALIDO`): igual que `/api/verificar`.
+- `409` la licencia está bien pero se rechaza la acción: `LIMITE_SESIONES` (mensaje neutro) o `SESION_CERRADA`. **El almacén no debe borrar su caché de licencia con un 409.**
+
+Reglas:
+
+- Una sesión cuenta si no está cerrada y su último latido es de hace menos de `SESION_INACTIVA_MIN` minutos (10 por defecto, variable de entorno opcional).
+- En `latido`, las sesiones de ese equipo que ya no vienen en la lista se liberan (con una ventana de 60 s para no cerrar una recién abierta). Las que el panel no conocía (login hecho sin internet) se registran si hay cupo; si no, se cierran por exceso, empezando por las más recientes.
+- Bajar el límite por debajo de las sesiones activas no expulsa a nadie: solo bloquea nuevos inicios.
+- Los latidos y cierres correctos no se anotan en «Actividad reciente»; sí los inicios de sesión y los rechazos por límite.
+- Los clientes ya existentes quedan con `limite_sesiones = 3` hasta que se cambie en el panel. La migración está en `schema.sql` y se aplica sola al iniciar.

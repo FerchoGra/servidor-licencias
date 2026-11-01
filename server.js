@@ -32,7 +32,7 @@ const csp = { useDefaults: true, directives: {} };
 if (!PROD) csp.directives['upgrade-insecure-requests'] = null; // permite http://localhost
 app.use(helmet({ contentSecurityPolicy: csp }));
 
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '64kb' }));   // el latido puede listar hasta 200 sesiones
 app.use(cookieParser());
 
 app.get('/salud', (req, res) => res.json({ ok: true }));   // para pruebas de disponibilidad

@@ -10,6 +10,7 @@ const PROD = process.env.NODE_ENV === 'production';
 const GRACIA = parseInt(process.env.DIAS_GRACIA ?? '5', 10);
 const COOKIE = 'admin_sesion';
 const HOY = "(now() AT TIME ZONE 'America/Bogota')::date";
+const SESION_INACTIVA_MIN = parseInt(process.env.SESION_INACTIVA_MIN ?? '10', 10);
 
 // ---------------------------------------------------------------- Sesion
 function iguales(a, b) {
@@ -90,6 +91,7 @@ function esFecha(s) {
 }
 
 const esLimite = (n) => Number.isInteger(n) && n >= 1 && n <= 1000;
+const esLimiteSesiones = (n) => Number.isInteger(n) && n >= 1 && n <= 200;
 
 function idParam(req, res, nombre = 'id') {
   const n = Number.parseInt(req.params[nombre], 10);
@@ -103,16 +105,19 @@ function idParam(req, res, nombre = 'id') {
 // ---- Listar clientes
 router.get('/api/clientes', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT c.id_cliente, c.nombre_tienda, c.token_licencia, c.limite_equipos,
+    `SELECT c.id_cliente, c.nombre_tienda, c.token_licencia, c.limite_equipos, c.limite_sesiones,
             c.fecha_corte::text AS fecha_corte, c.estado, c.contacto, c.notas,
             (SELECT count(*)::int FROM equipos e WHERE e.id_cliente = c.id_cliente) AS equipos_usados,
+            (SELECT count(*)::int FROM sesiones s
+              WHERE s.id_cliente = c.id_cliente AND s.cerrada_en IS NULL
+                AND s.ultimo_latido > now() - make_interval(mins => $2::int)) AS sesiones_activas,
             CASE WHEN c.fecha_corte >= ${HOY} THEN 'AL_DIA'
                  WHEN c.fecha_corte + $1::int >= ${HOY} THEN 'EN_GRACIA'
                  ELSE 'VENCIDO' END AS estado_pago,
             (c.fecha_corte - ${HOY}) AS dias_para_corte
        FROM clientes c
       ORDER BY lower(c.nombre_tienda)`,
-    [GRACIA]
+    [GRACIA, SESION_INACTIVA_MIN]
   );
   res.json(rows);
 }));
@@ -122,6 +127,7 @@ router.post('/api/clientes', h(async (req, res) => {
   const b = req.body || {};
   const nombre = String(b.nombre_tienda ?? '').trim();
   const limite = Number(b.limite_equipos);
+  const limiteSes = b.limite_sesiones === undefined ? 3 : Number(b.limite_sesiones);
   const fecha = b.fecha_corte ? String(b.fecha_corte) : null;
   const contacto = String(b.contacto ?? '').trim().slice(0, 200);
   const notas = String(b.notas ?? '').trim().slice(0, 1000);
@@ -130,14 +136,16 @@ router.post('/api/clientes', h(async (req, res) => {
     return res.status(400).json({ error: 'El nombre de la tienda es obligatorio (máx. 100 caracteres)' });
   if (!esLimite(limite))
     return res.status(400).json({ error: 'El límite de equipos debe ser un número entero entre 1 y 1000' });
+  if (!esLimiteSesiones(limiteSes))
+    return res.status(400).json({ error: 'El límite de sesiones simultáneas debe ser un entero entre 1 y 200' });
   if (fecha !== null && !esFecha(fecha))
     return res.status(400).json({ error: 'Fecha de corte inválida' });
 
   const { rows } = await pool.query(
-    `INSERT INTO clientes (nombre_tienda, token_licencia, limite_equipos, fecha_corte, contacto, notas)
-     VALUES ($1, $2, $3, COALESCE($4::date, ${HOY} + 30), $5, $6)
+    `INSERT INTO clientes (nombre_tienda, token_licencia, limite_equipos, limite_sesiones, fecha_corte, contacto, notas)
+     VALUES ($1, $2, $3, $4, COALESCE($5::date, ${HOY} + 30), $6, $7)
      RETURNING id_cliente, token_licencia`,
-    [nombre, nuevoToken(), limite, fecha, contacto, notas]
+    [nombre, nuevoToken(), limite, limiteSes, fecha, contacto, notas]
   );
   res.status(201).json(rows[0]);
 }));
@@ -148,6 +156,7 @@ router.put('/api/clientes/:id', h(async (req, res) => {
   const b = req.body || {};
   const nombre = b.nombre_tienda === undefined ? null : String(b.nombre_tienda).trim();
   const limite = b.limite_equipos === undefined ? null : Number(b.limite_equipos);
+  const limiteSes = b.limite_sesiones === undefined ? null : Number(b.limite_sesiones);
   const fecha = b.fecha_corte ? String(b.fecha_corte) : null;
   const contacto = b.contacto === undefined ? null : String(b.contacto).trim().slice(0, 200);
   const notas = b.notas === undefined ? null : String(b.notas).trim().slice(0, 1000);
@@ -156,18 +165,21 @@ router.put('/api/clientes/:id', h(async (req, res) => {
     return res.status(400).json({ error: 'Nombre de tienda inválido' });
   if (limite !== null && !esLimite(limite))
     return res.status(400).json({ error: 'El límite de equipos debe ser un número entero entre 1 y 1000' });
+  if (limiteSes !== null && !esLimiteSesiones(limiteSes))
+    return res.status(400).json({ error: 'El límite de sesiones simultáneas debe ser un entero entre 1 y 200' });
   if (fecha !== null && !esFecha(fecha))
     return res.status(400).json({ error: 'Fecha de corte inválida' });
 
   const r = await pool.query(
     `UPDATE clientes SET
-        nombre_tienda  = COALESCE($2, nombre_tienda),
-        limite_equipos = COALESCE($3, limite_equipos),
-        fecha_corte    = COALESCE($4::date, fecha_corte),
-        contacto       = COALESCE($5, contacto),
-        notas          = COALESCE($6, notas)
+        nombre_tienda   = COALESCE($2, nombre_tienda),
+        limite_equipos  = COALESCE($3, limite_equipos),
+        limite_sesiones = COALESCE($7, limite_sesiones),
+        fecha_corte     = COALESCE($4::date, fecha_corte),
+        contacto        = COALESCE($5, contacto),
+        notas           = COALESCE($6, notas)
       WHERE id_cliente = $1`,
-    [id, nombre, limite, fecha, contacto, notas]
+    [id, nombre, limite, fecha, contacto, notas, limiteSes]
   );
   if (!r.rowCount) return res.status(404).json({ error: 'Cliente no encontrado' });
   res.json({ ok: true });
@@ -233,6 +245,44 @@ router.delete('/api/clientes/:id/equipos/:eid', h(async (req, res) => {
   const eid = idParam(req, res, 'eid'); if (eid === null) return;
   const r = await pool.query('DELETE FROM equipos WHERE id = $1 AND id_cliente = $2', [eid, id]);
   res.json({ eliminados: r.rowCount });
+}));
+
+// ---- Sesiones activas (solo las ve y controla el dueño del software desde este panel)
+router.get('/api/clientes/:id/sesiones', h(async (req, res) => {
+  const id = idParam(req, res); if (id === null) return;
+  const { rows } = await pool.query(
+    `SELECT s.id, s.usuario, s.rol, s.origen, s.iniciada, s.ultimo_latido,
+            e.nombre_equipo, s.hardware_id
+       FROM sesiones s
+       LEFT JOIN equipos e ON e.id_cliente = s.id_cliente AND e.hardware_id = s.hardware_id
+      WHERE s.id_cliente = $1 AND s.cerrada_en IS NULL
+        AND s.ultimo_latido > now() - make_interval(mins => $2::int)
+      ORDER BY s.iniciada`,
+    [id, SESION_INACTIVA_MIN]
+  );
+  res.json(rows);
+}));
+
+// Cierra una sesion: el almacen se entera en su proximo latido (maximo ~1 minuto)
+router.post('/api/clientes/:id/sesiones/:sid/cerrar', h(async (req, res) => {
+  const id = idParam(req, res); if (id === null) return;
+  const sid = idParam(req, res, 'sid'); if (sid === null) return;
+  const r = await pool.query(
+    `UPDATE sesiones SET cerrada_en = now(), cerrada_por = 'DUENO'
+      WHERE id = $1 AND id_cliente = $2 AND cerrada_en IS NULL`,
+    [sid, id]
+  );
+  res.json({ cerradas: r.rowCount });
+}));
+
+router.post('/api/clientes/:id/sesiones/cerrar-todas', h(async (req, res) => {
+  const id = idParam(req, res); if (id === null) return;
+  const r = await pool.query(
+    `UPDATE sesiones SET cerrada_en = now(), cerrada_por = 'DUENO'
+      WHERE id_cliente = $1 AND cerrada_en IS NULL`,
+    [id]
+  );
+  res.json({ cerradas: r.rowCount });
 }));
 
 // ---- Actividad reciente

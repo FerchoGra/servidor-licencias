@@ -34,3 +34,37 @@ CREATE TABLE IF NOT EXISTS log_verificaciones (
     ip             TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_log_fecha ON log_verificaciones (fecha DESC);
+
+-- =====================================================================
+-- Control de sesiones simultaneas (migracion aditiva; segura de repetir)
+-- =====================================================================
+
+-- Maximo de usuarios conectados al mismo tiempo con esta licencia (lo fija el dueño del software).
+-- Los clientes que ya existian quedan con 3 hasta que el dueño lo cambie desde el panel.
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS limite_sesiones INT NOT NULL DEFAULT 3;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_limite_sesiones_check') THEN
+    ALTER TABLE clientes ADD CONSTRAINT clientes_limite_sesiones_check
+      CHECK (limite_sesiones >= 1 AND limite_sesiones <= 200);
+  END IF;
+END $$;
+
+-- Una fila por inicio de sesion en el almacen del cliente. Una sesion esta ACTIVA si no esta
+-- cerrada y su ultimo latido es reciente (SESION_INACTIVA_MIN, 10 min por defecto).
+CREATE TABLE IF NOT EXISTS sesiones (
+    id             BIGSERIAL PRIMARY KEY,
+    id_cliente     INT  NOT NULL REFERENCES clientes(id_cliente) ON DELETE CASCADE,
+    sesion_id      TEXT NOT NULL,                    -- identificador generado por el almacen
+    hardware_id    TEXT NOT NULL,                    -- equipo (servidor-almacen) que la abrio
+    usuario        TEXT,                             -- nombre de usuario de la app (informativo)
+    rol            TEXT,
+    origen         TEXT,                             -- IP/PC de la red local desde donde entro
+    iniciada       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    registrada_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ultimo_latido  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    cerrada_en     TIMESTAMPTZ,
+    cerrada_por    TEXT CHECK (cerrada_por IN ('DUENO','USUARIO','ALMACEN','EXCESO')),
+    UNIQUE (id_cliente, sesion_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sesiones_abiertas ON sesiones (id_cliente) WHERE cerrada_en IS NULL;

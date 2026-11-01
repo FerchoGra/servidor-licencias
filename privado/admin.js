@@ -6,6 +6,8 @@
   let clientes = [];
   let editandoId = null;     // null = creando
   let equiposDeId = null;
+  let sesionesDeId = null;
+  let timerSesiones = null;
 
   // ---------------------------------------------------------------- utilidades
   async function api(url, metodo = 'GET', cuerpo) {
@@ -39,6 +41,8 @@
   const ETIQUETA_LOG = {
     OK: 'Acceso', EQUIPO_REGISTRADO: 'Equipo nuevo registrado', TOKEN_INVALIDO: 'Token inválido',
     SUSPENDIDA: 'Suspendida', VENCIDA: 'Vencida', LIMITE_EQUIPOS: 'Límite de equipos',
+    SESION_ABIERTA: 'Inicio de sesión', LIMITE_SESIONES: 'Límite de sesiones (rechazado)',
+    SESION_CERRADA: 'Sesión cerrada (reintento rechazado)',
   };
 
   function textoDias(c) {
@@ -66,6 +70,7 @@
         <td><code>${esc(c.token_licencia)}</code>
             <button class="mini" data-accion="copiar" data-id="${c.id_cliente}">Copiar</button></td>
         <td>${c.equipos_usados} / ${c.limite_equipos}</td>
+        <td>${c.sesiones_activas} / ${c.limite_sesiones}</td>
         <td>${fmtFecha(c.fecha_corte)}
             <span class="badge pago-${c.estado_pago}">${ETIQUETA_PAGO[c.estado_pago]}</span>
             <div class="sub">${textoDias(c)}</div></td>
@@ -73,11 +78,12 @@
         <td class="acciones">
           <button class="mini" data-accion="editar" data-id="${c.id_cliente}">Editar</button>
           <button class="mini" data-accion="equipos" data-id="${c.id_cliente}">Equipos</button>
+          <button class="mini" data-accion="sesiones" data-id="${c.id_cliente}">Sesiones</button>
           <button class="mini ok" data-accion="pago" data-id="${c.id_cliente}">Pago +30 d</button>
           <button class="mini ${c.estado === 'ACTIVO' ? 'peligro' : 'ok'}" data-accion="estado" data-id="${c.id_cliente}">
             ${c.estado === 'ACTIVO' ? 'Suspender' : 'Activar'}</button>
         </td>
-      </tr>`).join('') || '<tr><td colspan="6">Aún no hay clientes. Cree el primero con «Nuevo cliente».</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="7">Aún no hay clientes. Cree el primero con «Nuevo cliente».</td></tr>';
   }
 
   function pintarLog(filas) {
@@ -106,6 +112,7 @@
     $('#titulo-cliente').textContent = c ? 'Editar cliente' : 'Nuevo cliente';
     $('#f-nombre').value = c ? c.nombre_tienda : '';
     $('#f-limite').value = c ? c.limite_equipos : 1;
+    $('#f-sesiones').value = c ? c.limite_sesiones : 3;
     $('#f-fecha').value = c ? c.fecha_corte : '';
     $('#f-contacto').value = c ? c.contacto : '';
     $('#f-notas').value = c ? c.notas : '';
@@ -122,6 +129,7 @@
     const datos = {
       nombre_tienda: $('#f-nombre').value,
       limite_equipos: Number($('#f-limite').value),
+      limite_sesiones: Number($('#f-sesiones').value),
       fecha_corte: $('#f-fecha').value || undefined,
       contacto: $('#f-contacto').value,
       notas: $('#f-notas').value,
@@ -192,6 +200,62 @@
 
   $('#btn-cerrar-equipos').addEventListener('click', () => $('#dlg-equipos').close());
 
+  // ---------------------------------------------------------------- sesiones activas
+  async function pintarSesiones() {
+    const lista = await api(`/admin/api/clientes/${sesionesDeId}/sesiones`);
+    const c = clientes.find((x) => x.id_cliente === sesionesDeId);
+    $('#resumen-sesiones').textContent =
+      `${lista.length} activa${lista.length === 1 ? '' : 's'} de ${c ? c.limite_sesiones : '?'} permitidas`;
+    $('#cuerpo-sesiones').innerHTML = lista.map((q) => `
+      <tr>
+        <td>${esc(q.usuario || '(sin nombre)')}<div class="sub">${esc(q.rol || '')}</div></td>
+        <td>${esc(q.nombre_equipo || corto(q.hardware_id))}<div class="sub">${esc(q.origen || '')}</div></td>
+        <td>${fmtHora(q.iniciada)}</td>
+        <td>${fmtHora(q.ultimo_latido)}</td>
+        <td><button class="mini peligro" data-sid="${q.id}">Cerrar</button></td>
+      </tr>`).join('') || '<tr><td colspan="5">No hay sesiones activas.</td></tr>';
+  }
+
+  async function abrirSesiones(id) {
+    sesionesDeId = id;
+    const c = clientes.find((x) => x.id_cliente === id);
+    $('#titulo-sesiones').textContent = `Sesiones de ${c ? c.nombre_tienda : ''}`;
+    await pintarSesiones();
+    $('#dlg-sesiones').showModal();
+    clearInterval(timerSesiones);
+    // Se refresca solo mientras la ventana esta abierta
+    timerSesiones = setInterval(() => { pintarSesiones().catch(() => {}); }, 15000);
+  }
+
+  function cerrarVentanaSesiones() {
+    clearInterval(timerSesiones);
+    $('#dlg-sesiones').close();
+    cargar();
+  }
+
+  $('#dlg-sesiones').addEventListener('close', () => clearInterval(timerSesiones));
+  $('#btn-cerrar-sesiones').addEventListener('click', cerrarVentanaSesiones);
+
+  $('#cuerpo-sesiones').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-sid]');
+    if (!b) return;
+    if (!confirm('¿Cerrar esta sesión? El usuario será desconectado en el próximo latido.')) return;
+    try {
+      await api(`/admin/api/clientes/${sesionesDeId}/sesiones/${b.dataset.sid}/cerrar`, 'POST');
+      await pintarSesiones();
+      aviso('Sesión cerrada');
+    } catch (err) { aviso(err.message, true); }
+  });
+
+  $('#btn-cerrar-todas').addEventListener('click', async () => {
+    if (!confirm('¿Cerrar TODAS las sesiones de este cliente? Se desconectará a todos sus usuarios.')) return;
+    try {
+      const r = await api(`/admin/api/clientes/${sesionesDeId}/sesiones/cerrar-todas`, 'POST');
+      await pintarSesiones();
+      aviso(`Sesiones cerradas: ${r.cerradas}`);
+    } catch (err) { aviso(err.message, true); }
+  });
+
   // ---------------------------------------------------------------- acciones de la tabla
   $('#cuerpo').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-accion]');
@@ -211,6 +275,9 @@
           break;
         case 'equipos':
           await abrirEquipos(id);
+          break;
+        case 'sesiones':
+          await abrirSesiones(id);
           break;
         case 'pago':
           if (confirm(`Registrar pago de ${c.nombre_tienda}: extender la fecha de corte 30 días?`)) {

@@ -15,6 +15,7 @@ async function iniciar() {
   const sql = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
   await pool.query(sql);
   await pool.query("DELETE FROM log_verificaciones WHERE fecha < now() - interval '90 days'");
+  await pool.query("DELETE FROM sesiones WHERE ultimo_latido < now() - interval '30 days'");
 }
 
 module.exports = { pool, iniciar };
