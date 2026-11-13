@@ -18,4 +18,11 @@ function firmar(objeto) {
   return { payload, firma };
 }
 
-module.exports = { firmar, cargarLlave };
+// Firma bytes arbitrarios (los usa el código de rescate del administrador, que NO es JSON). Quien llame debe anteponer su
+// propia etiqueta de dominio para que una firma hecha para un fin no sirva para otro.
+function firmarBytes(buffer) {
+  if (!llave) cargarLlave();
+  return crypto.sign(null, buffer, llave);
+}
+
+module.exports = { firmar, firmarBytes, cargarLlave };

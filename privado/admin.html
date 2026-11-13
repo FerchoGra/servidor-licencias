@@ -107,6 +107,49 @@
     </div>
   </dialog>
 
+  <!-- Código de rescate del administrador del almacén -->
+  <dialog id="dlg-rescate">
+    <h3 id="titulo-rescate">Rescate del administrador</h3>
+    <p class="sub">Para cuando el administrador de la tienda <strong>perdió su código de recuperación</strong>. Genera un código de <strong>un solo uso</strong>, válido solo para el equipo y el usuario que elija, que vence en pocas horas. Entréguelo únicamente después de verificar que es el administrador (por ejemplo, llamando al contacto registrado).</p>
+    <form id="form-rescate" autocomplete="off">
+      <label>Equipo (el PC servidor del almacén)
+        <select id="r-equipo" required></select>
+      </label>
+      <p class="sub">En la pantalla «Recuperar contraseña» del almacén aparece el nombre del equipo y su identificador de 8 caracteres: deben coincidir.</p>
+      <div class="fila">
+        <label>Usuario del administrador
+          <input id="r-usuario" maxlength="50" required placeholder="por ejemplo: admin">
+        </label>
+        <label>Vale durante
+          <select id="r-horas">
+            <option value="2">2 horas</option>
+            <option value="4" selected>4 horas</option>
+            <option value="8">8 horas</option>
+            <option value="24">24 horas</option>
+          </select>
+        </label>
+      </div>
+      <p class="error" id="err-rescate" role="alert"></p>
+      <div class="pie"><span></span>
+        <div><button type="button" class="btn" id="btn-cerrar-rescate">Cerrar</button> <button class="btn primario" id="btn-generar-rescate">Generar código</button></div>
+      </div>
+    </form>
+    <div id="rescate-resultado" hidden>
+      <label>Código (se muestra UNA vez; no queda guardado)
+        <textarea id="r-codigo" rows="5" readonly spellcheck="false"></textarea>
+      </label>
+      <p class="sub" id="r-vence"></p>
+      <button type="button" class="btn" id="btn-copiar-rescate">Copiar código</button>
+    </div>
+    <h4>Últimos códigos emitidos</h4>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Emitido</th><th>Usuario</th><th>Equipo</th><th>Vence</th></tr></thead>
+        <tbody id="cuerpo-rescate"></tbody>
+      </table>
+    </div>
+  </dialog>
+
   <div id="toast" role="status"></div>
   <script src="/admin/admin.js"></script>
 </body>

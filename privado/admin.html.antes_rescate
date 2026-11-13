@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Panel de licencias</title>
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Panel de licencias</h1>
+    <div>
+      <button class="btn primario" id="btn-nuevo">+ Nuevo cliente</button>
+      <button class="btn" id="btn-salir">Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="resumen" id="resumen"></section>
+
+    <div class="tabla-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tienda</th><th>Token de licencia</th><th>Equipos</th><th>Sesiones</th>
+            <th>Fecha de corte / pago</th><th>Estado</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="cuerpo"></tbody>
+      </table>
+    </div>
+
+    <h2>Actividad reciente (últimas verificaciones)</h2>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Fecha</th><th>Tienda</th><th>Resultado</th><th>Equipo</th><th>IP</th></tr></thead>
+        <tbody id="cuerpo-log"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- Crear / editar cliente -->
+  <dialog id="dlg-cliente">
+    <h3 id="titulo-cliente">Nuevo cliente</h3>
+    <form id="form-cliente">
+      <label>Nombre de la tienda
+        <input id="f-nombre" maxlength="100" required>
+      </label>
+      <div class="fila">
+        <label>Equipos permitidos
+          <input id="f-limite" type="number" min="1" max="1000" value="1" required>
+        </label>
+        <label>Sesiones simultáneas
+          <input id="f-sesiones" type="number" min="1" max="200" value="3" required>
+        </label>
+      </div>
+      <label>Fecha de corte (próxima cuota)
+        <input id="f-fecha" type="date">
+      </label>
+      <label>Contacto (teléfono / correo)
+        <input id="f-contacto" maxlength="200">
+      </label>
+      <label>Notas
+        <textarea id="f-notas" rows="2" maxlength="1000"></textarea>
+      </label>
+      <p class="error" id="err-cliente" role="alert"></p>
+      <div class="pie">
+        <div><button type="button" class="btn peligro" id="btn-regenerar" hidden>Regenerar token</button></div>
+        <div>
+          <button type="button" class="btn" id="btn-cancelar-cliente">Cancelar</button>
+          <button class="btn primario">Guardar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Equipos registrados -->
+  <dialog id="dlg-equipos">
+    <h3 id="titulo-equipos">Equipos registrados</h3>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Equipo</th><th>Huella</th><th>Último acceso</th><th></th></tr></thead>
+        <tbody id="cuerpo-equipos"></tbody>
+      </table>
+    </div>
+    <div class="pie" style="margin-top:1rem">
+      <div><button class="btn peligro" id="btn-limpiar">Limpiar todos</button></div>
+      <div><button class="btn" id="btn-cerrar-equipos">Cerrar</button></div>
+    </div>
+  </dialog>
+
+  <!-- Sesiones activas -->
+  <dialog id="dlg-sesiones">
+    <h3 id="titulo-sesiones">Sesiones activas</h3>
+    <p class="sub" id="resumen-sesiones"></p>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Usuario</th><th>Equipo / origen</th><th>Desde</th><th>Último latido</th><th></th></tr></thead>
+        <tbody id="cuerpo-sesiones"></tbody>
+      </table>
+    </div>
+    <p class="sub">Al cerrar una sesión, el almacén la expulsa en su próximo latido (hasta ~1 minuto).</p>
+    <div class="pie" style="margin-top:1rem">
+      <div><button class="btn peligro" id="btn-cerrar-todas">Cerrar todas</button></div>
+      <div><button class="btn" id="btn-cerrar-sesiones">Cerrar ventana</button></div>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

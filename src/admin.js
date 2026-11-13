@@ -4,6 +4,7 @@ const path = require('path');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('./db');
+const { emitirCodigo } = require('./codigo_recuperacion');
 
 const router = express.Router();
 const PROD = process.env.NODE_ENV === 'production';
@@ -283,6 +284,38 @@ router.post('/api/clientes/:id/sesiones/cerrar-todas', h(async (req, res) => {
     [id]
   );
   res.json({ cerradas: r.rowCount });
+}));
+
+// ---- Código de rescate del administrador del almacén (recuperación de contraseña, nivel 3)
+// Se genera para UN equipo (el PC servidor) y UN usuario, vence en pocas horas y sirve una sola vez. No se guarda el código.
+// Entréguelo solo a quien haya verificado como el administrador de la tienda (por ejemplo, por una llamada al contacto registrado).
+router.get('/api/clientes/:id/codigos-recuperacion', h(async (req, res) => {
+  const id = idParam(req, res); if (id === null) return;
+  const { rows } = await pool.query(
+    `SELECT emitido_en, expira_en, usuario, nombre_equipo, left(hardware_id, 8) AS equipo, (expira_en > now()) AS vigente
+       FROM codigos_recuperacion WHERE id_cliente = $1 ORDER BY id DESC LIMIT 10`, [id]);
+  res.json(rows);
+}));
+
+router.post('/api/clientes/:id/codigo-recuperacion', h(async (req, res) => {
+  const id = idParam(req, res); if (id === null) return;
+  const b = req.body || {};
+  const equipoId = Number(b.equipo_id);
+  const usuario = String(b.usuario ?? '').trim().toLowerCase();
+  const horas = b.horas === undefined ? 4 : Number(b.horas);
+  if (!Number.isInteger(equipoId) || equipoId < 1) return res.status(400).json({ error: 'Elija el equipo (el PC servidor del almacén)' });
+  if (!/^[a-z0-9._@-]{1,50}$/.test(usuario)) return res.status(400).json({ error: 'Escriba el usuario del administrador (letras, números, punto, guion o guion bajo)' });
+  if (!Number.isInteger(horas) || horas < 1 || horas > 24) return res.status(400).json({ error: 'La validez debe ser de 1 a 24 horas' });
+
+  const eq = (await pool.query('SELECT hardware_id, nombre_equipo FROM equipos WHERE id = $1 AND id_cliente = $2', [equipoId, id])).rows[0];
+  if (!eq) return res.status(404).json({ error: 'Ese equipo no pertenece a este cliente' });
+
+  const c = emitirCodigo({ hardwareId: eq.hardware_id, usuario, horas });
+  await pool.query(
+    `INSERT INTO codigos_recuperacion (id_cliente, hardware_id, nombre_equipo, usuario, jti, emitido_en, expira_en)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, eq.hardware_id, eq.nombre_equipo, usuario, c.jti, c.emitido, c.expira]);
+  res.status(201).json({ codigo: c.codigo, expira_en: c.expira, equipo: eq.nombre_equipo, usuario });
 }));
 
 // ---- Actividad reciente

@@ -68,3 +68,19 @@ CREATE TABLE IF NOT EXISTS sesiones (
     UNIQUE (id_cliente, sesion_id)
 );
 CREATE INDEX IF NOT EXISTS idx_sesiones_abiertas ON sesiones (id_cliente) WHERE cerrada_en IS NULL;
+
+-- =====================================================================
+-- Códigos de rescate del administrador del almacén (recuperación de contraseña, nivel 3)
+-- Solo queda CONSTANCIA de que se emitió uno (quién, para qué equipo y usuario, cuándo vence). El código NO se guarda.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS codigos_recuperacion (
+    id             BIGSERIAL PRIMARY KEY,
+    id_cliente     INT NOT NULL REFERENCES clientes(id_cliente) ON DELETE CASCADE,
+    hardware_id    TEXT NOT NULL,
+    nombre_equipo  TEXT,
+    usuario        TEXT NOT NULL,
+    jti            TEXT NOT NULL UNIQUE,
+    emitido_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expira_en      TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_codigos_recuperacion_cliente ON codigos_recuperacion (id_cliente, emitido_en DESC);

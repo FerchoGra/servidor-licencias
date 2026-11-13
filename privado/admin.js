@@ -79,6 +79,7 @@
           <button class="mini" data-accion="editar" data-id="${c.id_cliente}">Editar</button>
           <button class="mini" data-accion="equipos" data-id="${c.id_cliente}">Equipos</button>
           <button class="mini" data-accion="sesiones" data-id="${c.id_cliente}">Sesiones</button>
+          <button class="mini" data-accion="rescate" data-id="${c.id_cliente}">Rescate admin</button>
           <button class="mini ok" data-accion="pago" data-id="${c.id_cliente}">Pago +30 d</button>
           <button class="mini ${c.estado === 'ACTIVO' ? 'peligro' : 'ok'}" data-accion="estado" data-id="${c.id_cliente}">
             ${c.estado === 'ACTIVO' ? 'Suspender' : 'Activar'}</button>
@@ -256,6 +257,53 @@
     } catch (err) { aviso(err.message, true); }
   });
 
+  // ---------------------------------------------------------------- rescate del administrador del almacén
+  let rescateDeId = null;
+  async function pintarRescates() {
+    const lista = await api(`/admin/api/clientes/${rescateDeId}/codigos-recuperacion`);
+    $('#cuerpo-rescate').innerHTML = lista.map((q) => `
+      <tr>
+        <td>${fmtHora(q.emitido_en)}</td>
+        <td>${esc(q.usuario)}</td>
+        <td>${esc(q.nombre_equipo || '')} <code>${esc(q.equipo)}</code></td>
+        <td>${fmtHora(q.expira_en)} ${q.vigente ? '<span class="badge est-ACTIVO">vigente</span>' : ''}</td>
+      </tr>`).join('') || '<tr><td colspan="4">Aún no se ha emitido ninguno.</td></tr>';
+  }
+
+  async function abrirRescate(id) {
+    rescateDeId = id;
+    const c = clientes.find((x) => x.id_cliente === id);
+    $('#titulo-rescate').textContent = `Rescate del administrador · ${c ? c.nombre_tienda : ''}`;
+    const equipos = await api(`/admin/api/clientes/${id}/equipos`);
+    if (!equipos.length) { aviso('Este cliente aún no tiene equipos registrados: el almacén debe haber iniciado al menos una vez', true); return; }
+    $('#r-equipo').innerHTML = equipos.map((q) =>
+      `<option value="${q.id}">${esc(q.nombre_equipo || '(sin nombre)')} · ${esc(q.hardware_id.slice(0, 8))} · último acceso ${esc(fmtHora(q.ultima_vez))}</option>`).join('');
+    $('#r-usuario').value = ''; $('#r-horas').value = '4';
+    $('#err-rescate').textContent = ''; $('#rescate-resultado').hidden = true; $('#r-codigo').value = '';
+    $('#form-rescate').hidden = false;
+    await pintarRescates();
+    $('#dlg-rescate').showModal();
+  }
+
+  $('#form-rescate').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('#err-rescate').textContent = '';
+    try {
+      const r = await api(`/admin/api/clientes/${rescateDeId}/codigo-recuperacion`, 'POST',
+        { equipo_id: Number($('#r-equipo').value), usuario: $('#r-usuario').value, horas: Number($('#r-horas').value) });
+      $('#r-codigo').value = r.codigo;
+      $('#r-vence').textContent = `Para el usuario «${r.usuario}» en el equipo «${r.equipo || ''}». Vence el ${fmtHora(r.expira_en)} y sirve una sola vez.`;
+      $('#form-rescate').hidden = true; $('#rescate-resultado').hidden = false;
+      await pintarRescates();
+    } catch (err) { $('#err-rescate').textContent = err.message; }
+  });
+  $('#btn-copiar-rescate').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#r-codigo').value); aviso('Código copiado'); }
+    catch { $('#r-codigo').select(); aviso('Selecciónelo y cópielo con Ctrl+C', true); }
+  });
+  $('#btn-cerrar-rescate').addEventListener('click', () => $('#dlg-rescate').close());
+  $('#dlg-rescate').addEventListener('close', () => { $('#r-codigo').value = ''; });   // el código no queda en pantalla
+
   // ---------------------------------------------------------------- acciones de la tabla
   $('#cuerpo').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-accion]');
@@ -278,6 +326,9 @@
           break;
         case 'sesiones':
           await abrirSesiones(id);
+          break;
+        case 'rescate':
+          await abrirRescate(id);
           break;
         case 'pago':
           if (confirm(`Registrar pago de ${c.nombre_tienda}: extender la fecha de corte 30 días?`)) {
