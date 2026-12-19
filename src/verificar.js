@@ -2,9 +2,12 @@ const { pool } = require('./db');
 const { firmar } = require('./firma');
 
 const GRACIA = parseInt(process.env.DIAS_GRACIA ?? '5', 10);
-const HORAS_OFFLINE = parseInt(process.env.HORAS_OFFLINE ?? '72', 10);
 // Minutos sin latido tras los cuales una sesion deja de contar para el limite
 const SESION_INACTIVA_MIN = parseInt(process.env.SESION_INACTIVA_MIN ?? '10', 10);
+
+// Valores enviados al programa para licencias vitalicias (ver comentario en verificar())
+const FECHA_LEJANA = '2099-12-31';
+const DIAS_LEJANOS = 36500;
 
 const MENSAJES = {
   OK: 'Licencia verificada.',
@@ -22,9 +25,9 @@ const MENSAJES = {
 const CODIGOS_SESION = ['LIMITE_SESIONES', 'SESION_CERRADA'];
 
 const SQL_CLIENTE = `
-  SELECT id_cliente, nombre_tienda, limite_equipos, limite_sesiones, estado,
+  SELECT id_cliente, nombre_tienda, limite_equipos, limite_sesiones, estado, tipo, dias_offline,
          fecha_corte::text AS fecha_corte,
-         ((fecha_corte + $2::int) >= (now() AT TIME ZONE 'America/Bogota')::date) AS vigente,
+         (tipo = 'VITALICIA' OR (fecha_corte + $2::int) >= (now() AT TIME ZONE 'America/Bogota')::date) AS vigente,
          (fecha_corte - (now() AT TIME ZONE 'America/Bogota')::date) AS dias_para_corte
     FROM clientes
    WHERE token_licencia = $1
@@ -248,17 +251,28 @@ async function verificar({ token, hardwareId, nombreEquipo, nonce, ip, sesion })
   }
 
   // Respuesta FIRMADA: la app solo debe confiar en lo que venga firmado.
+  // valido_hasta = ahora + dias_offline del cliente (se fija en el panel y se renueva en cada
+  // verificacion o latido correcto, o sea: cuenta desde la ultima conexion).
+  //  * CUOTA: ademas nunca pasa del fin de la cuota + gracia (como antes).
+  //  * VITALICIA: la fecha de corte no interviene.
   const ahora = Date.now();
-  const finVigencia =
-    new Date(`${c.fecha_corte}T23:59:59-05:00`).getTime() + GRACIA * 86400000;
-  const validoHasta = Math.min(ahora + HORAS_OFFLINE * 3600000, finVigencia);
+  const vitalicia = c.tipo === 'VITALICIA';
+  let validoHasta = ahora + c.dias_offline * 86400000;
+  if (!vitalicia) {
+    const finVigencia = new Date(`${c.fecha_corte}T23:59:59-05:00`).getTime() + GRACIA * 86400000;
+    validoHasta = Math.min(validoHasta, finVigencia);
+  }
 
   const datos = {
     hardware_id: hardwareId,
     nonce: nonce || null,
     nombre_tienda: c.nombre_tienda,
-    fecha_corte: c.fecha_corte,
-    dias_para_corte: c.dias_para_corte,        // negativo = ya paso la fecha (en gracia)
+    tipo: c.tipo,
+    dias_offline: c.dias_offline,
+    // Compatibilidad: los programas ya instalados leen fecha_corte como texto. Para una vitalicia se
+    // envia una fecha lejana, asi no muestran avisos de cuota. No se usa para decidir nada.
+    fecha_corte: vitalicia ? FECHA_LEJANA : c.fecha_corte,
+    dias_para_corte: vitalicia ? DIAS_LEJANOS : c.dias_para_corte,  // negativo = ya paso la fecha (en gracia)
     limite_sesiones: c.limite_sesiones,        // maximo de usuarios conectados a la vez
     emitido: new Date(ahora).toISOString(),
     valido_hasta: new Date(validoHasta).toISOString(), // hasta cuando puede trabajar sin internet

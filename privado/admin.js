@@ -37,7 +37,7 @@
     { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' });
   const corto = (s) => (s && s.length > 14 ? s.slice(0, 12) + '…' : s || '');
 
-  const ETIQUETA_PAGO = { AL_DIA: 'Al día', EN_GRACIA: 'En gracia', VENCIDO: 'Vencido' };
+  const ETIQUETA_PAGO = { AL_DIA: 'Al día', EN_GRACIA: 'En gracia', VENCIDO: 'Vencido', VITALICIA: 'Vitalicia' };
   const ETIQUETA_LOG = {
     OK: 'Acceso', EQUIPO_REGISTRADO: 'Equipo nuevo registrado', TOKEN_INVALIDO: 'Token inválido',
     SUSPENDIDA: 'Suspendida', VENCIDA: 'Vencida', LIMITE_EQUIPOS: 'Límite de equipos',
@@ -45,7 +45,13 @@
     SESION_CERRADA: 'Sesión cerrada (reintento rechazado)',
   };
 
+  function textoOffline(c) {
+    const ult = c.ultima_conexion ? `última conexión: ${fmtHora(c.ultima_conexion)}` : 'aún sin conexiones';
+    return `sin conexión: hasta ${c.dias_offline} d · ${ult}`;
+  }
+
   function textoDias(c) {
+    if (c.tipo === 'VITALICIA') return textoOffline(c);
     const n = c.dias_para_corte;
     if (n > 0) return `vence en ${n} día${n === 1 ? '' : 's'}`;
     if (n === 0) return 'vence hoy';
@@ -71,16 +77,17 @@
             <button class="mini" data-accion="copiar" data-id="${c.id_cliente}">Copiar</button></td>
         <td>${c.equipos_usados} / ${c.limite_equipos}</td>
         <td>${c.sesiones_activas} / ${c.limite_sesiones}</td>
-        <td>${fmtFecha(c.fecha_corte)}
+        <td>${c.tipo === 'VITALICIA' ? '' : fmtFecha(c.fecha_corte)}
             <span class="badge pago-${c.estado_pago}">${ETIQUETA_PAGO[c.estado_pago]}</span>
-            <div class="sub">${textoDias(c)}</div></td>
+            <div class="sub">${textoDias(c)}</div>
+            ${c.tipo === 'VITALICIA' ? '' : `<div class="sub">${textoOffline(c)}</div>`}</td>
         <td><span class="badge est-${c.estado}">${c.estado === 'ACTIVO' ? 'Activo' : 'Suspendido'}</span></td>
         <td class="acciones">
           <button class="mini" data-accion="editar" data-id="${c.id_cliente}">Editar</button>
           <button class="mini" data-accion="equipos" data-id="${c.id_cliente}">Equipos</button>
           <button class="mini" data-accion="sesiones" data-id="${c.id_cliente}">Sesiones</button>
           <button class="mini" data-accion="rescate" data-id="${c.id_cliente}">Rescate admin</button>
-          <button class="mini ok" data-accion="pago" data-id="${c.id_cliente}">Pago +30 d</button>
+          ${c.tipo === 'VITALICIA' ? '' : `<button class="mini ok" data-accion="pago" data-id="${c.id_cliente}">Pago +30 d</button>`}
           <button class="mini ${c.estado === 'ACTIVO' ? 'peligro' : 'ok'}" data-accion="estado" data-id="${c.id_cliente}">
             ${c.estado === 'ACTIVO' ? 'Suspender' : 'Activar'}</button>
         </td>
@@ -115,12 +122,18 @@
     $('#f-limite').value = c ? c.limite_equipos : 1;
     $('#f-sesiones').value = c ? c.limite_sesiones : 3;
     $('#f-fecha').value = c ? c.fecha_corte : '';
+    $('#f-tipo').value = c ? c.tipo : 'CUOTA';
+    $('#f-offline').value = c ? c.dias_offline : 3;
+    ajustarTipo();
     $('#f-contacto').value = c ? c.contacto : '';
     $('#f-notas').value = c ? c.notas : '';
     $('#btn-regenerar').hidden = !c;
     $('#err-cliente').textContent = '';
     $('#dlg-cliente').showModal();
   }
+
+  function ajustarTipo() { $('#lbl-fecha').hidden = $('#f-tipo').value === 'VITALICIA'; }
+  $('#f-tipo').addEventListener('change', ajustarTipo);
 
   $('#btn-nuevo').addEventListener('click', () => abrirCliente(null));
   $('#btn-cancelar-cliente').addEventListener('click', () => $('#dlg-cliente').close());
@@ -132,6 +145,8 @@
       limite_equipos: Number($('#f-limite').value),
       limite_sesiones: Number($('#f-sesiones').value),
       fecha_corte: $('#f-fecha').value || undefined,
+      tipo: $('#f-tipo').value,
+      dias_offline: Number($('#f-offline').value),
       contacto: $('#f-contacto').value,
       notas: $('#f-notas').value,
     };

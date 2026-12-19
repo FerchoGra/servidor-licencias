@@ -84,3 +84,22 @@ CREATE TABLE IF NOT EXISTS codigos_recuperacion (
     expira_en      TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_codigos_recuperacion_cliente ON codigos_recuperacion (id_cliente, emitido_en DESC);
+
+-- =====================================================================
+-- Licencia vitalicia y dias de trabajo sin conexion POR CLIENTE (migracion aditiva; segura de repetir)
+--   tipo         : 'CUOTA' (comportamiento de siempre) | 'VITALICIA' (la fecha de corte no se usa)
+--   dias_offline : dias que el programa puede trabajar sin hablar con este servidor, contados desde la
+--                  ultima verificacion correcta. Reemplaza a la variable de entorno HORAS_OFFLINE.
+--                  Los clientes existentes quedan con 3 dias (= las 72 h de antes).
+-- =====================================================================
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'CUOTA';
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS dias_offline INT NOT NULL DEFAULT 3;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_tipo_check') THEN
+    ALTER TABLE clientes ADD CONSTRAINT clientes_tipo_check CHECK (tipo IN ('CUOTA','VITALICIA'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_dias_offline_check') THEN
+    ALTER TABLE clientes ADD CONSTRAINT clientes_dias_offline_check CHECK (dias_offline >= 1 AND dias_offline <= 365);
+  END IF;
+END $$;

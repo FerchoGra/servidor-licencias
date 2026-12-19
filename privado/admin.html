@@ -55,7 +55,19 @@
           <input id="f-sesiones" type="number" min="1" max="200" value="3" required>
         </label>
       </div>
-      <label>Fecha de corte (próxima cuota)
+      <div class="fila">
+        <label>Tipo de licencia
+          <select id="f-tipo">
+            <option value="CUOTA">Por cuota (con fecha de corte)</option>
+            <option value="VITALICIA">Vitalicia (sin cuotas)</option>
+          </select>
+        </label>
+        <label>Días que puede trabajar sin conexión
+          <input id="f-offline" type="number" min="1" max="365" value="3" required>
+        </label>
+      </div>
+      <p class="sub" style="margin:-4px 0 8px">Se cuentan desde la última vez que el programa habló con este servidor. Un cambio aquí se aplica en la próxima conexión del cliente. Si se cumplen sin conexión, el programa se bloquea hasta que vuelva a conectarse.</p>
+      <label id="lbl-fecha">Fecha de corte (próxima cuota)
         <input id="f-fecha" type="date">
       </label>
       <label>Contacto (teléfono / correo)

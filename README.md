@@ -14,9 +14,11 @@ Servidor Node.js + Express + PostgreSQL para controlar las licencias de su softw
    - Equipo nuevo → se registra solo si aún hay cupo (`limite_equipos`); si no, **403**.
 4. Cuando autoriza, la respuesta va **firmada digitalmente**. La app comprueba la firma con la llave
    pública embebida, así nadie puede engañarla con un servidor falso.
-5. La respuesta firmada incluye `valido_hasta`: permite trabajar **sin internet** durante `HORAS_OFFLINE`
-   horas (por defecto 72) desde la última verificación. Cuando se suspende un cliente, queda bloqueado
-   a más tardar cuando venza esa ventana.
+5. La respuesta firmada incluye `valido_hasta`: permite trabajar **sin internet** durante los
+   `dias_offline` de ese cliente (se fijan en el panel, 1 a 365; por defecto 3) desde la última verificación
+   o latido correcto. Cuando se suspende un cliente, queda bloqueado a más tardar cuando venza esa ventana.
+   Las licencias **vitalicias** (`tipo = VITALICIA`) no usan fecha de corte; las de **cuota** además nunca
+   superan la fecha de corte + `DIAS_GRACIA`.
 
 ## Estructura
 
@@ -97,7 +99,6 @@ Revise sus páginas de precios, porque estas condiciones pueden cambiar.
    | `SESSION_SECRET` | el valor generado |
    | `LICENSE_PRIVATE_KEY` | el valor generado |
    | `DIAS_GRACIA` | `5` |
-   | `HORAS_OFFLINE` | `72` |
 
 5. Deploy. Render le dará una dirección `https://su-servicio.onrender.com`: ese es el panel
    (`/admin`) y el servidor al que apuntará su app (`URL_SERVIDOR` en `ejemplo_cliente.js`).

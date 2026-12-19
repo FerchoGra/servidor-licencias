@@ -3,7 +3,7 @@
 // SOLO contra un servidor LOCAL con base de datos de prueba (nunca contra Render/Neon reales).
 //
 // Uso (PowerShell, desde la carpeta servidor-licencias, con el servidor ya iniciado):
-//   $env:ADMIN_PASSWORD = "su-clave-de-admin-de-prueba"     # opcional: activa la prueba de cierre desde el panel
+//   $env:ADMIN_PASSWORD =      # opcional: activa la prueba de cierre desde el panel
 //   node scripts/prueba_sesiones.js LIC-XXXX-XXXX-XXXX [http://localhost:3000] [--dejar]
 //
 //   --dejar  : no limpia al final; las sesiones quedan abiertas para verlas en /admin (boton "Sesiones").

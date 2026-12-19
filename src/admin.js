@@ -93,6 +93,8 @@ function esFecha(s) {
 
 const esLimite = (n) => Number.isInteger(n) && n >= 1 && n <= 1000;
 const esLimiteSesiones = (n) => Number.isInteger(n) && n >= 1 && n <= 200;
+const esDiasOffline = (n) => Number.isInteger(n) && n >= 1 && n <= 365;
+const TIPOS = ['CUOTA', 'VITALICIA'];
 
 function idParam(req, res, nombre = 'id') {
   const n = Number.parseInt(req.params[nombre], 10);
@@ -107,15 +109,17 @@ function idParam(req, res, nombre = 'id') {
 router.get('/api/clientes', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT c.id_cliente, c.nombre_tienda, c.token_licencia, c.limite_equipos, c.limite_sesiones,
-            c.fecha_corte::text AS fecha_corte, c.estado, c.contacto, c.notas,
+            c.fecha_corte::text AS fecha_corte, c.estado, c.contacto, c.notas, c.tipo, c.dias_offline,
             (SELECT count(*)::int FROM equipos e WHERE e.id_cliente = c.id_cliente) AS equipos_usados,
             (SELECT count(*)::int FROM sesiones s
               WHERE s.id_cliente = c.id_cliente AND s.cerrada_en IS NULL
                 AND s.ultimo_latido > now() - make_interval(mins => $2::int)) AS sesiones_activas,
-            CASE WHEN c.fecha_corte >= ${HOY} THEN 'AL_DIA'
+            CASE WHEN c.tipo = 'VITALICIA' THEN 'VITALICIA'
+                 WHEN c.fecha_corte >= ${HOY} THEN 'AL_DIA'
                  WHEN c.fecha_corte + $1::int >= ${HOY} THEN 'EN_GRACIA'
                  ELSE 'VENCIDO' END AS estado_pago,
-            (c.fecha_corte - ${HOY}) AS dias_para_corte
+            CASE WHEN c.tipo = 'VITALICIA' THEN NULL ELSE (c.fecha_corte - ${HOY}) END AS dias_para_corte,
+            (SELECT max(e.ultima_vez) FROM equipos e WHERE e.id_cliente = c.id_cliente) AS ultima_conexion
        FROM clientes c
       ORDER BY lower(c.nombre_tienda)`,
     [GRACIA, SESION_INACTIVA_MIN]
@@ -132,6 +136,8 @@ router.post('/api/clientes', h(async (req, res) => {
   const fecha = b.fecha_corte ? String(b.fecha_corte) : null;
   const contacto = String(b.contacto ?? '').trim().slice(0, 200);
   const notas = String(b.notas ?? '').trim().slice(0, 1000);
+  const tipo = b.tipo === undefined ? 'CUOTA' : String(b.tipo);
+  const diasOff = b.dias_offline === undefined ? 3 : Number(b.dias_offline);
 
   if (!nombre || nombre.length > 100)
     return res.status(400).json({ error: 'El nombre de la tienda es obligatorio (máx. 100 caracteres)' });
@@ -141,12 +147,16 @@ router.post('/api/clientes', h(async (req, res) => {
     return res.status(400).json({ error: 'El límite de sesiones simultáneas debe ser un entero entre 1 y 200' });
   if (fecha !== null && !esFecha(fecha))
     return res.status(400).json({ error: 'Fecha de corte inválida' });
+  if (!TIPOS.includes(tipo))
+    return res.status(400).json({ error: 'Tipo de licencia inválido' });
+  if (!esDiasOffline(diasOff))
+    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 365' });
 
   const { rows } = await pool.query(
-    `INSERT INTO clientes (nombre_tienda, token_licencia, limite_equipos, limite_sesiones, fecha_corte, contacto, notas)
-     VALUES ($1, $2, $3, $4, COALESCE($5::date, ${HOY} + 30), $6, $7)
+    `INSERT INTO clientes (nombre_tienda, token_licencia, limite_equipos, limite_sesiones, fecha_corte, contacto, notas, tipo, dias_offline)
+     VALUES ($1, $2, $3, $4, COALESCE($5::date, ${HOY} + 30), $6, $7, $8, $9)
      RETURNING id_cliente, token_licencia`,
-    [nombre, nuevoToken(), limite, limiteSes, fecha, contacto, notas]
+    [nombre, nuevoToken(), limite, limiteSes, fecha, contacto, notas, tipo, diasOff]
   );
   res.status(201).json(rows[0]);
 }));
@@ -161,7 +171,13 @@ router.put('/api/clientes/:id', h(async (req, res) => {
   const fecha = b.fecha_corte ? String(b.fecha_corte) : null;
   const contacto = b.contacto === undefined ? null : String(b.contacto).trim().slice(0, 200);
   const notas = b.notas === undefined ? null : String(b.notas).trim().slice(0, 1000);
+  const tipo = b.tipo === undefined ? null : String(b.tipo);
+  const diasOff = b.dias_offline === undefined ? null : Number(b.dias_offline);
 
+  if (tipo !== null && !TIPOS.includes(tipo))
+    return res.status(400).json({ error: 'Tipo de licencia inválido' });
+  if (diasOff !== null && !esDiasOffline(diasOff))
+    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 365' });
   if (nombre !== null && (!nombre || nombre.length > 100))
     return res.status(400).json({ error: 'Nombre de tienda inválido' });
   if (limite !== null && !esLimite(limite))
@@ -178,9 +194,11 @@ router.put('/api/clientes/:id', h(async (req, res) => {
         limite_sesiones = COALESCE($7, limite_sesiones),
         fecha_corte     = COALESCE($4::date, fecha_corte),
         contacto        = COALESCE($5, contacto),
-        notas           = COALESCE($6, notas)
+        notas           = COALESCE($6, notas),
+        tipo            = COALESCE($8, tipo),
+        dias_offline    = COALESCE($9, dias_offline)
       WHERE id_cliente = $1`,
-    [id, nombre, limite, fecha, contacto, notas, limiteSes]
+    [id, nombre, limite, fecha, contacto, notas, limiteSes, tipo, diasOff]
   );
   if (!r.rowCount) return res.status(404).json({ error: 'Cliente no encontrado' });
   res.json({ ok: true });
@@ -206,10 +224,15 @@ router.post('/api/clientes/:id/renovar', h(async (req, res) => {
     return res.status(400).json({ error: 'Días inválidos (1 a 366)' });
   const { rows } = await pool.query(
     `UPDATE clientes SET fecha_corte = GREATEST(fecha_corte, ${HOY}) + $2::int
-      WHERE id_cliente = $1 RETURNING fecha_corte::text AS fecha_corte`,
+      WHERE id_cliente = $1 AND tipo = 'CUOTA' RETURNING fecha_corte::text AS fecha_corte`,
     [id, dias]
   );
-  if (!rows.length) return res.status(404).json({ error: 'Cliente no encontrado' });
+  if (!rows.length) {
+    const ex = await pool.query('SELECT 1 FROM clientes WHERE id_cliente = $1', [id]);
+    return ex.rowCount
+      ? res.status(400).json({ error: 'Es una licencia vitalicia: no tiene cuotas que registrar' })
+      : res.status(404).json({ error: 'Cliente no encontrado' });
+  }
   res.json(rows[0]);
 }));
 

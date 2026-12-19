@@ -59,6 +59,7 @@ tr.suspendido td { background: #fff7f7; }
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 600; }
 .est-ACTIVO, .pago-AL_DIA { background: #dcfce7; color: var(--verde); }
 .est-SUSPENDIDO, .pago-VENCIDO { background: #fee2e2; color: var(--rojo); }
+.pago-VITALICIA { background: #dbeafe; color: #1e40af; }
 .pago-EN_GRACIA { background: #fef3c7; color: var(--ambar); }
 
 /* Ventanas */
