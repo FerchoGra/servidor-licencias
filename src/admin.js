@@ -93,7 +93,7 @@ function esFecha(s) {
 
 const esLimite = (n) => Number.isInteger(n) && n >= 1 && n <= 1000;
 const esLimiteSesiones = (n) => Number.isInteger(n) && n >= 1 && n <= 200;
-const esDiasOffline = (n) => Number.isInteger(n) && n >= 1 && n <= 365;
+const esDiasOffline = (n) => Number.isInteger(n) && n >= 1 && n <= 36500;   // 36500 = 100 años: sin vencimiento practico
 const TIPOS = ['CUOTA', 'VITALICIA'];
 
 function idParam(req, res, nombre = 'id') {
@@ -150,7 +150,7 @@ router.post('/api/clientes', h(async (req, res) => {
   if (!TIPOS.includes(tipo))
     return res.status(400).json({ error: 'Tipo de licencia inválido' });
   if (!esDiasOffline(diasOff))
-    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 365' });
+    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 36500 (36500 = 100 años, sin vencimiento práctico)' });
 
   const { rows } = await pool.query(
     `INSERT INTO clientes (nombre_tienda, token_licencia, limite_equipos, limite_sesiones, fecha_corte, contacto, notas, tipo, dias_offline)
@@ -177,7 +177,7 @@ router.put('/api/clientes/:id', h(async (req, res) => {
   if (tipo !== null && !TIPOS.includes(tipo))
     return res.status(400).json({ error: 'Tipo de licencia inválido' });
   if (diasOff !== null && !esDiasOffline(diasOff))
-    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 365' });
+    return res.status(400).json({ error: 'Los días sin conexión deben ser un entero entre 1 y 36500 (36500 = 100 años, sin vencimiento práctico)' });
   if (nombre !== null && (!nombre || nombre.length > 100))
     return res.status(400).json({ error: 'Nombre de tienda inválido' });
   if (limite !== null && !esLimite(limite))

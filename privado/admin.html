@@ -63,10 +63,10 @@
           </select>
         </label>
         <label>Días que puede trabajar sin conexión
-          <input id="f-offline" type="number" min="1" max="365" value="3" required>
+          <input id="f-offline" type="number" min="1" max="36500" value="3" required>
         </label>
       </div>
-      <p class="sub" style="margin:-4px 0 8px">Se cuentan desde la última vez que el programa habló con este servidor. Un cambio aquí se aplica en la próxima conexión del cliente. Si se cumplen sin conexión, el programa se bloquea hasta que vuelva a conectarse.</p>
+      <p class="sub" style="margin:-4px 0 8px">Se cuentan desde la última vez que el programa habló con este servidor. Un cambio aquí se aplica en la próxima conexión del cliente. Con 36500 (100 años) el equipo ya activado queda sin vencimiento práctico, aunque este servidor desaparezca; pero no podrá suspenderlo si bloquea la conexión, y un equipo nuevo o reinstalado sí necesita este servidor para activarse. Si se cumplen sin conexión, el programa se bloquea hasta que vuelva a conectarse.</p>
       <label id="lbl-fecha">Fecha de corte (próxima cuota)
         <input id="f-fecha" type="date">
       </label>

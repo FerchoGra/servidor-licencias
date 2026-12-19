@@ -15,7 +15,7 @@ Servidor Node.js + Express + PostgreSQL para controlar las licencias de su softw
 4. Cuando autoriza, la respuesta va **firmada digitalmente**. La app comprueba la firma con la llave
    pública embebida, así nadie puede engañarla con un servidor falso.
 5. La respuesta firmada incluye `valido_hasta`: permite trabajar **sin internet** durante los
-   `dias_offline` de ese cliente (se fijan en el panel, 1 a 365; por defecto 3) desde la última verificación
+   `dias_offline` de ese cliente (se fijan en el panel, 1 a 36500; por defecto 3; 36500 = 100 años, sin vencimiento práctico) desde la última verificación
    o latido correcto. Cuando se suspende un cliente, queda bloqueado a más tardar cuando venza esa ventana.
    Las licencias **vitalicias** (`tipo = VITALICIA`) no usan fecha de corte; las de **cuota** además nunca
    superan la fecha de corte + `DIAS_GRACIA`.

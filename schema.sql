@@ -99,7 +99,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_tipo_check') THEN
     ALTER TABLE clientes ADD CONSTRAINT clientes_tipo_check CHECK (tipo IN ('CUOTA','VITALICIA'));
   END IF;
+  -- Limite: 1 a 36500 dias (100 años = "sin vencimiento" practico). La primera version lo limitaba a 365,
+  -- asi que se reemplaza la restriccion si ya existia con el limite viejo.
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_dias_offline_check'
+               AND pg_get_constraintdef(oid) NOT LIKE '%36500%') THEN
+    ALTER TABLE clientes DROP CONSTRAINT clientes_dias_offline_check;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'clientes_dias_offline_check') THEN
-    ALTER TABLE clientes ADD CONSTRAINT clientes_dias_offline_check CHECK (dias_offline >= 1 AND dias_offline <= 365);
+    ALTER TABLE clientes ADD CONSTRAINT clientes_dias_offline_check CHECK (dias_offline >= 1 AND dias_offline <= 36500);
   END IF;
 END $$;
